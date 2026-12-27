@@ -174,3 +174,34 @@ article h3 { font-size: 16px; margin: 22px 0 -6px }
 @media(prefers-reduced-motion:reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important }
 }
+.pair, .again, .chips { display:flex; align-items:center; justify-content:center; flex-wrap:wrap }
+.pair { gap:16px; margin:4px 0 18px }
+.pair label { gap:10px; font-size:14px }
+.pair select { width:144px; padding:9px 32px 9px 13px; border-color:var(--edge); font-size:14px }
+.pair select:disabled, .swap:disabled { opacity:1; color:var(--muted); cursor:default }
+.swap { color:var(--brand); background:var(--mist) }
+.swap:disabled { background:none }
+.swap:not(:disabled):hover { transform:rotate(180deg); background:var(--tint) }
+.again { gap:0 25px }
+.browse { font-size:13px; font-weight:560; color:var(--brand); margin-bottom:15px }
+.Tables { color:#068150 }
+.Data { color:#af6800 }
+.Archives { color:#af4aa5 }
+.Subtitles { color:#0a839f }
+.chips { gap:6px; justify-content:flex-start; margin-top:7px }
+.chips button { border:1px solid var(--edge); background:var(--tint); padding:5px 8px; border-radius:7px; font-size:12px; font-weight:570 }
+.chips button:disabled { color:var(--text); cursor:default }
+.chips button:enabled:hover { border-color:var(--brand) }
+.format { align-items:flex-start }
+@media(max-width: 610px) {
+  .pair { gap:5px; margin:4px 0 12px; flex-wrap:nowrap }
+  .pair label { min-width:0; flex:1; flex-direction:column; align-items:stretch; gap:4px; font-size:12px }
+  .pair label > span:first-child { display:none }
+  .pair select { width:100%; font-size:13px; padding:10px 21px 10px 9px }
+  .pair .select svg {right:6px}
+  .swap {flex-shrink:0; width:31px; height:31px}
+  .quick h2 { font-size:15px }
+  .browse { font-size:12px; gap:3px }
+  .again { flex-direction:column }
+  .chips button { min-height:32px }
+}

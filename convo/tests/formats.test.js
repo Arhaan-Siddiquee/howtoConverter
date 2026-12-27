@@ -25,8 +25,8 @@ test('every input has a valid target and no identity conversion', () => {
     assert.ok(list.every((out) => category(out) && out !== ext))
   }
   assert.ok(targets('mp4').includes('mp3'))
-  assert.ok(!targets('mp3').includes('mp4'))
-  assert.ok(!targets('jpg').includes('svg'))
+  assert.ok(targets('mp3').includes('mp4'))
+  assert.ok(targets('jpg').includes('svg'))
   assert.deepEqual(targets('exe'), [])
 })
 const write = (text, to) =>

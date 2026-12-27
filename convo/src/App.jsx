@@ -1,6 +1,11 @@
 import { useRef, useState, useEffect } from 'react'
 import {
   ArrowRight,
+  ArrowLeftRight,
+  Table2,
+  Braces,
+  Captions,
+  Archive,
   ArrowUpRight,
   AudioLines,
   Check,
@@ -20,17 +25,37 @@ import {
   Sun,
   X,
 } from 'lucide-react'
-import { accept, category, extension, formats, note, outputName, targets, validate } from './formats'
+import {
+  accept,
+  fileFilter,
+  limit,
+  category,
+  extension,
+  formats,
+  note,
+  outputName,
+  targets,
+  validate,
+} from './formats'
 import { convert } from './convert'
 import Folder from './Folder'
 
 const shortcuts = [
   ['jpg', 'png'],
   ['mp4', 'mp3'],
-  ['pdf', 'txt'],
-  ['wav', 'mp3'],
+  ['pdf', 'jpg'],
+  ['xlsx', 'csv'],
 ]
-const icons = { Images: Image, Video: Film, Audio: AudioLines, Documents: FileText }
+const icons = {
+  Images: Image,
+  Video: Film,
+  Audio: AudioLines,
+  Documents: FileText,
+  Tables: Table2,
+  Data: Braces,
+  Subtitles: Captions,
+  Archives: Archive,
+}
 const bytes = (size) =>
   size < 1024
     ? size + ' B'
@@ -47,7 +72,76 @@ function Badge({ group }) {
   )
 }
 
-function Info({ page, close }) {
+const allFormats = Object.values(formats).flat()
+
+function GroupedOptions({ values }) {
+  return Object.keys(formats).map((key) => {
+    const list = values.filter((ext) => category(ext) === key)
+    return (
+      list.length > 0 && (
+        <optgroup key={key} label={key}>
+          {list.map((ext) => (
+            <option key={ext} value={ext}>
+              {ext.toUpperCase()}
+            </option>
+          ))}
+        </optgroup>
+      )
+    )
+  })
+}
+
+function PairPicker({ pair, change }) {
+  const [from, to] = pair || ['', '']
+  const reversible = targets(to).includes(from)
+  return (
+    <div className="pair">
+      <label>
+        <span>From</span>
+        <span className="select">
+          <select
+            value={from}
+            aria-label="Input format"
+            onChange={(e) => {
+              const ext = e.target.value
+              change(ext ? [ext, targets(ext).includes(to) ? to : targets(ext)[0]] : null)
+            }}
+          >
+            <option value="">Auto detect</option>
+            <GroupedOptions values={allFormats} />
+          </select>
+          <ChevronDown size={16} />
+        </span>
+      </label>
+      <button
+        className="icon swap"
+        disabled={!reversible}
+        aria-label="Swap formats"
+        title={reversible ? 'Swap formats' : 'Choose a reversible pair'}
+        onClick={() => change([to, from])}
+      >
+        {reversible ? <ArrowLeftRight /> : <ArrowRight />}
+      </button>
+      <label>
+        <span>To</span>
+        <span className="select">
+          <select
+            aria-label="Output format"
+            value={to}
+            disabled={!from}
+            onChange={(e) => change([from, e.target.value])}
+          >
+            {!from && <option value="">Select later</option>}
+            <GroupedOptions values={targets(from)} />
+          </select>
+          <ChevronDown size={16} />
+        </span>
+      </label>
+    </div>
+  )
+}
+
+function Info({ page, close, pick }) {
   const ref = useRef()
   useEffect(() => {
     const dialog = ref.current
@@ -72,22 +166,34 @@ function Info({ page, close }) {
         </div>
         {page === 'Supported formats' ? (
           <>
+            <p>
+              {allFormats.length} input formats.{' '}
+              {pick ? 'Choose one to see its outputs.' : 'Use the output menu to see compatible formats.'}
+            </p>
             {Object.entries(formats).map(([key, list]) => (
               <div key={key} className="format">
                 <Badge group={key} />
                 <div>
                   <strong>{key}</strong>
-                  <p>{list.map((f) => (f === 'jpg' ? 'JPG / JPEG' : f.toUpperCase())).join(' · ')}</p>
+                  <div className="chips">
+                    {list.map((f) => (
+                      <button key={f} disabled={!pick} onClick={() => pick(f)}>
+                        {f === 'jpg'
+                          ? 'JPG / JPEG'
+                          : f === 'heic'
+                            ? 'HEIC / HEIF'
+                            : f === 'tgz'
+                              ? 'TGZ / TAR.GZ'
+                              : f.toUpperCase()}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             ))}
             <p>
-              SVG, AVIF and BMP are input only. Images can also become PDFs. GIFs and animated images export
-              as stills. Video can convert to audio if it has a soundtrack.
-            </p>
-            <p>
-              Documents convert as text only. Scans require OCR first. Text files must use UTF-8. Support
-              depends on your browser and the file’s codec.
+              HEIC is input only. SVG export embeds a PNG. Document conversion extracts text, while PDF
+              image exports render whole pages. Some files need extra memory or a supported codec.
             </p>
           </>
         ) : page === 'Privacy' ? (
@@ -171,7 +277,7 @@ export default function App() {
   function choose(pair) {
     setPreset(pair)
     setError('')
-    picker.current.accept = pair ? (pair[0] === 'jpg' ? '.jpg,.jpeg' : '.' + pair[0]) : accept
+    picker.current.accept = pair ? fileFilter(pair[0]) : accept
     picker.current.click()
   }
 
@@ -192,7 +298,9 @@ export default function App() {
     const problem = validate(input)
     if (problem) return setError(problem)
     const ext = extension(input.name)
-    setTo(ext === preset?.[0] ? preset[1] : targets(ext)[0])
+    if (preset && ext !== preset[0])
+      return setError('Choose a ' + preset[0].toUpperCase() + ' file or switch From to Auto detect.')
+    setTo(preset?.[1] || targets(ext)[0])
     setFile(input)
     setResult(null)
     setPreset(null)
@@ -211,7 +319,9 @@ export default function App() {
       })
       signal.throwIfAborted()
       if (!blob.size) throw new Error('The result was empty. Try another format.')
-      setResult({ url: URL.createObjectURL(blob), size: blob.size, name: outputName(file.name, to) })
+      const bundle = from === 'pdf' && blob.type === 'application/zip'
+      const name = outputName(file.name, bundle ? to + '.zip' : to)
+      setResult({ blob, bundle, url: URL.createObjectURL(blob), size: blob.size, name })
     } catch (e) {
       if (!signal.aborted)
         setError(
@@ -250,8 +360,19 @@ export default function App() {
       </header>
       <main>
         <h1>File Converter</h1>
-        <p className="intro">Convert images, videos, audio and documents right in your browser.</p>
+        <p className="intro">
+          Convert {allFormats.length} file formats right in your browser. No uploads required.
+        </p>
         <section className="panel" aria-label="File converter">
+          {!file && (
+            <PairPicker
+              pair={preset}
+              change={(pair) => {
+                setPreset(pair)
+                setError('')
+              }}
+            />
+          )}
           <input
             ref={picker}
             type="file"
@@ -285,7 +406,7 @@ export default function App() {
                   {drag
                     ? 'Release to select'
                     : preset
-                      ? 'Drop a ' + preset[0].toUpperCase() + ' file here'
+                      ? 'Drop your ' + preset[0].toUpperCase() + ' file here'
                       : 'Drop your file here'}
                 </h2>
                 <p>or browse from your device</p>
@@ -338,11 +459,7 @@ export default function App() {
                         setError('')
                       }}
                     >
-                      {targets(from).map((f) => (
-                        <option key={f} value={f}>
-                          {f.toUpperCase()}
-                        </option>
-                      ))}
+                      <GroupedOptions values={targets(from)} />
                     </select>
                     <ChevronDown size={17} />
                   </span>
@@ -357,11 +474,28 @@ export default function App() {
                       <a className="primary" download={result.name} href={result.url}>
                         <Download />
                         Download {to.toUpperCase()}
+                        {result.bundle ? ' ZIP' : ''}
                       </a>
-                      <button className="secondary" onClick={reset}>
-                        <RotateCcw size={15} />
-                        Convert another file
-                      </button>
+                      <div className="again">
+                        {!result.bundle && result.size <= limit && targets(to).includes(from) && (
+                          <button
+                            className="secondary"
+                            onClick={() => {
+                              setFile(new File([result.blob], result.name, { type: result.blob.type }))
+                              setTo(from)
+                              setResult(null)
+                              setError('')
+                            }}
+                          >
+                            <ArrowLeftRight size={15} />
+                            Convert back to {from.toUpperCase()}
+                          </button>
+                        )}
+                        <button className="secondary" onClick={reset}>
+                          <RotateCcw size={15} />
+                          Convert another file
+                        </button>
+                      </div>
                     </>
                   ) : busy ? (
                     <>
@@ -409,7 +543,12 @@ export default function App() {
         </section>
         {!file && (
           <section className="quick">
-            <h2>Popular conversions</h2>
+            <div className="row">
+              <h2>Popular conversions</h2>
+              <button className="browse" onClick={() => setPage('Supported formats')}>
+                All formats <ArrowRight size={15} />
+              </button>
+            </div>
             <div className="grid">
               {shortcuts.map((pair) => (
                 <button key={pair[0]} onClick={() => choose(pair)} aria-pressed={preset === pair}>
@@ -440,7 +579,22 @@ export default function App() {
           </div>
         </div>
       </footer>
-      {page && <Info page={page} close={() => setPage('')} />}
+      {page && (
+        <Info
+          page={page}
+          close={() => setPage('')}
+          pick={
+            file
+              ? null
+              : (ext) => {
+                  setPreset([ext, targets(ext)[0]])
+                  setError('')
+                  setPage('')
+                  window.scrollTo({ top: 0 })
+                }
+          }
+        />
+      )}
     </div>
   )
 }

@@ -22,6 +22,32 @@ const encoders = {
     '-c:a',
     'libopus',
   ],
+  flv: ['video/x-flv', ...h264, '-f', 'flv'],
+  wmv: ['video/x-ms-wmv', '-c:v', 'wmv2', '-b:v', '2M', '-c:a', 'wmav2', '-ar', '44100', '-ac', '2'],
+  mpg: [
+    'video/mpeg',
+    '-c:v',
+    'mpeg2video',
+    '-r',
+    '25',
+    '-q:v',
+    '4',
+    '-c:a',
+    'mp2',
+    '-ar',
+    '48000',
+    '-ac',
+    '2',
+  ],
+  ts: ['video/mp2t', ...h264, '-f', 'mpegts'],
+  '3gp': ['video/3gpp', ...h264, '-ac', '2', '-f', '3gp'],
+  gif: ['image/gif', '-loop', '0'],
+  opus: ['audio/ogg', '-c:a', 'libopus', '-ar', '48000', '-b:a', '128k'],
+  aiff: ['audio/aiff', '-c:a', 'pcm_s16be'],
+  wma: ['audio/x-ms-wma', '-c:a', 'wmav2', '-ar', '44100', '-ac', '2'],
+  ac3: ['audio/ac3', '-c:a', 'ac3', '-ar', '48000', '-b:a', '384k'],
+  mp2: ['audio/mpeg', '-c:a', 'mp2', '-ar', '48000', '-ac', '2', '-b:a', '192k'],
+  caf: ['audio/x-caf', '-c:a', 'pcm_s16le'],
   mp3: ['audio/mpeg', '-c:a', 'libmp3lame', '-q:a', '2'],
   wav: ['audio/wav', '-c:a', 'pcm_s16le'],
   ogg: ['audio/ogg', '-c:a', 'libvorbis', '-q:a', '5'],
@@ -47,9 +73,31 @@ export async function media(file, from, to, signal, status) {
     await ff.writeFile('input.' + from, new Uint8Array(await file.arrayBuffer()))
     const [type, ...args] = encoders[to]
     const audio = category(to) === 'Audio'
-    const streams = audio
-      ? ['-map', '0:a:0', '-vn']
-      : ['-map', '0:V:0', '-map', '0:a:0?', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-pix_fmt', 'yuv420p']
+    let streams
+    if (audio) streams = ['-map', '0:a:0', '-vn']
+    else if (category(from) === 'Audio') {
+      streams = [
+        '-filter_complex',
+        '[0:a:0]aformat=channel_layouts=mono,showwaves=s=640x360:mode=line:rate=25:colors=0x4985ff,format=yuv420p[wave]',
+        '-map',
+        '[wave]',
+        '-map',
+        '0:a:0',
+      ]
+    } else if (to === 'gif') {
+      streams = ['-map', '0:V:0', '-an', '-vf', "fps=12,scale='min(480,iw)':-1:flags=lanczos"]
+    } else {
+      streams = [
+        '-map',
+        '0:V:0',
+        '-map',
+        '0:a:0?',
+        '-vf',
+        'pad=ceil(iw/2)*2:ceil(ih/2)*2',
+        '-pix_fmt',
+        'yuv420p',
+      ]
+    }
     ff.on('log', ({ message }) => {
       if (/matches no streams/i.test(message)) missing = true
     })

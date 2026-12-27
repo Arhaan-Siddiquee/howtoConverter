@@ -2,18 +2,32 @@
 
 [Open the converter](https://howtoconvert.vercel.app)
 
-Drop a file, choose the output format and save the result. To extract a soundtrack, for example, drop an MP4, select MP3 and press **Convert**.
+Drop a file to detect its type or choose **From** and **To** first. Use the arrow button to swap a pair before picking a file. After converting, **Convert back** uses the result as the next input without a second upload. Download the first result before switching if you want to keep both versions.
 
-The browser does the work. The site has no upload endpoint or conversion history. Only the theme preference persists. Closing or refreshing the tab discards the current result.
+All conversion runs in your browser. The site has no upload endpoint or conversion history. Only the theme preference persists. Closing or refreshing the tab discards the current result.
 
-| Input | Output | What to expect |
+## Supported conversions
+
+The picker lists 53 formats and shows compatible outputs for each input. Formats within a row convert both ways unless noted. A reverse conversion cannot recover information lost in the first pass.
+
+| Group | Formats | What to expect |
 | --- | --- | --- |
-| JPG, JPEG, PNG, WebP, GIF, SVG, BMP, AVIF | JPG, PNG, WebP, GIF, PDF | Still images only. JPEG and GIF flatten transparency onto white. GIF uses at most 256 colors. |
-| MP4, WebM, MOV, AVI, MKV | Video or audio | First video and optional first audio stream. Audio extraction requires a soundtrack. |
-| MP3, WAV, AAC, OGG, M4A, FLAC | Audio | Re-encodes the first audio stream. Lossy formats may reduce fidelity. |
-| PDF, DOCX, UTF-8 TXT, MD, CSV | PDF, DOCX, TXT, MD, CSV | Text only. No OCR, layout reconstruction or embedded images. Markdown is treated as text. Each line becomes one cell in CSV. |
+| Images | JPG, PNG, WebP, GIF, SVG, AVIF, BMP, TIFF, ICO, HEIC | HEIC/HEIF is import only. Image conversions use the first frame. SVG embeds PNG pixels. ICO fits the image into 256 × 256. |
+| Video | MP4, WebM, AVI, MOV, MKV, FLV, WMV, MPG, TS, 3GP | The first video and optional first audio track are re-encoded. |
+| Audio | MP3, WAV, OGG, AAC, FLAC, M4A, Opus, AIFF, WMA, AC3, MP2, CAF | Extract the first audio track from video or create a waveform video from audio. |
+| Documents | PDF, DOCX, TXT, MD, HTML, ODT | Text only. Layout, styling and images are omitted. Scans need OCR first. Markdown is treated as plain text. |
+| Tables | XLSX, XLS, XLSB, ODS, CSV, TSV | Uses displayed values from the first worksheet. Formulas and formatting are omitted. CSV and TSV can also exchange text with documents. |
+| Data | JSON, YAML, JSONL | For spreadsheet export use an array of records or rows. Unique nonempty headers become field names. Nested values become JSON strings. |
+| Subtitles | SRT, WebVTT, SBV | Preserves cue timing and text. Cue IDs, positioning and style blocks are omitted. |
+| Archives | ZIP, TAR, TGZ / TAR.GZ | Regular files and directories only. No links, encryption, permissions or timestamp preservation. |
 
-The file limit is 100 MB. Device memory and codec support can limit conversions further. Media conversion loads the single-threaded FFmpeg WebAssembly build on demand. PDFs with non-Latin text can contain rasterized lines. Document exports are limited to two million characters and 300 generated PDF pages.
+**PDF and images** — Each image can become a one-page PDF. A single PDF page downloads as an image. Multiple pages download together in a ZIP, up to 100 pages and 100 MB of rendered images.
+
+**Video and GIF** — Video produces a silent animated GIF, up to 480 pixels wide at 12 fps. GIF to video encodes one pass through the animation.
+
+## Limits
+
+Files are limited to 100 MB. Device memory and codecs can limit conversions further. The browser loads the 31 MB FFmpeg WebAssembly engine only for media jobs. Text input must use UTF-8. PDFs with non-Latin text can contain rasterized lines. Document exports are limited to two million characters and 300 generated PDF pages. Tables and structured data accept up to 20 MB, tables up to 500,000 cells, subtitles up to 5 MB and archives up to 2,000 entries or 100 MB unpacked.
 
 ## Development
 
@@ -42,3 +56,5 @@ The smoke test generates small fixtures, downloads each output, reopens the imag
 ## Conversion libraries
 
 Image export uses Canvas and [gifenc](https://github.com/mattdesl/gifenc). Document support uses [PDF.js](https://github.com/mozilla/pdf.js), [pdf-lib](https://github.com/Hopding/pdf-lib) and [fflate](https://github.com/101arrowz/fflate). The media worker uses [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) and its [GPL-2.0-or-later core](https://www.npmjs.com/package/@ffmpeg/core/v/0.12.10).
+
+Additional codecs and parsers include jSquash AVIF, heic-decode, UTIF2, SheetJS, Papa Parse, YAML and modern-tar. These load on demand.

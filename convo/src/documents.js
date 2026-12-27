@@ -1,3 +1,4 @@
+import { category } from './formats.js'
 import { strToU8, unzipSync, zipSync } from 'fflate'
 
 const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -61,13 +62,88 @@ function readWord(data) {
   ).join('\n')
 }
 
-async function readPDF(data, signal, status) {
+const odtType = 'application/vnd.oasis.opendocument.text'
+const escapeXml = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+
+function writeODT(text) {
+  const body = escapeXml(text)
+    .split('\n')
+    .map(
+      (line) =>
+        '<text:p>' +
+        line.replaceAll('\t', '<text:tab/>').replace(/ +/g, (s) => '<text:s text:c="' + s.length + '"/>') +
+        '</text:p>',
+    )
+    .join('')
+  const content =
+    declaration +
+    '<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2"><office:body><office:text>' +
+    body +
+    '</office:text></office:body></office:document-content>'
+  const manifest =
+    declaration +
+    '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="' +
+    odtType +
+    '"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>'
+  return new Blob(
+    [
+      zipSync({
+        mimetype: [strToU8(odtType), { level: 0 }],
+        'content.xml': strToU8(content),
+        'META-INF/manifest.xml': strToU8(manifest),
+      }),
+    ],
+    { type: odtType },
+  )
+}
+
+function readODT(bytes) {
+  let remaining = 12 * 1024 * 1024
+  const xml = unzipSync(bytes, {
+    filter: (f) => f.name === 'content.xml' && (remaining -= f.originalSize) >= 0,
+  })['content.xml']
+  if (!xml) throw new Error('Missing ODT content.')
+  const doc = new DOMParser().parseFromString(new TextDecoder().decode(xml), 'application/xml')
+  let spaces = 2000000
+  for (const node of Array.from(doc.getElementsByTagNameNS('*', 's'))) {
+    const count = Number(node.getAttribute('text:c') || 1)
+    if (!Number.isSafeInteger(count) || count < 1 || (spaces -= count) < 0)
+      throw new Error('Invalid whitespace count.')
+    node.replaceWith(' '.repeat(count))
+  }
+  for (const tag of ['tab', 'line-break']) {
+    for (const node of Array.from(doc.getElementsByTagNameNS('*', tag)))
+      node.replaceWith(tag === 'tab' ? '\t' : '\n')
+  }
+  return Array.from(doc.getElementsByTagNameNS('*', '*'))
+    .filter((el) => el.localName === 'p' || el.localName === 'h')
+    .map((el) => el.textContent)
+    .join('\n')
+}
+
+function readHtml(text) {
+  const template = document.createElement('template')
+  template.innerHTML = text
+  const content = template.content
+  content
+    .querySelectorAll('script,style,title,iframe,object,noscript,template,svg')
+    .forEach((el) => el.remove())
+  content.querySelectorAll('br').forEach((el) => el.replaceWith('\n'))
+  content
+    .querySelectorAll('p,li,div,section,tr,h1,h2,h3,h4,h5,h6,blockquote')
+    .forEach((el) => el.after('\n'))
+  return content.textContent.replace(/\n+$/, '')
+}
+
+async function readPDF(data, signal, status, to) {
   const pdfjs = await import('pdfjs-dist')
   pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
   const task = pdfjs.getDocument({ data, isEvalSupported: false, stopAtErrors: true })
   task.onPassword = (respond) => respond(new Error('Unlock the PDF before converting.'))
   try {
     const pdf = await task.promise
+    if (category(to) === 'Images')
+      return await (await import('./images')).renderPages(pdf, to, signal, status)
     const pages = []
     for (let i = 1; i <= pdf.numPages; i++) {
       signal.throwIfAborted()
@@ -158,14 +234,17 @@ async function makePDF(text, signal, status) {
 export async function convertDocument(file, from, to, signal, status) {
   const bytes = new Uint8Array(await file.arrayBuffer())
   signal.throwIfAborted()
+  if (from === 'pdf' && category(to) === 'Images') return readPDF(bytes, signal, status, to)
   let text
   try {
-    if (from === 'docx') text = readWord(bytes)
+    if (from === 'odt') text = readODT(bytes)
+    else if (from === 'html') text = readHtml(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    else if (from === 'docx') text = readWord(bytes)
     else if (from === 'pdf') text = await readPDF(bytes, signal, status)
     else text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
     throw new Error(
-      ['pdf', 'docx'].includes(from)
+      ['pdf', 'docx', 'odt'].includes(from)
         ? 'Cannot read this document. Check for damage, large content or password protection.'
         : 'Please save the text as UTF-8 and retry.',
     )
@@ -176,9 +255,19 @@ export async function convertDocument(file, from, to, signal, status) {
     throw new Error('Document exceeds two million characters. Split it into smaller files.')
   if (text.includes('\0')) throw new Error('Choose a valid UTF-8 text document.')
   text = text.replace(/\r\n?/g, '\n').replace(/[\p{Cc}]/gu, (c) => (c === '\t' || c === '\n' ? c : ''))
+  if (to === 'odt') return writeODT(text)
+  if (to === 'html')
+    return new Blob(
+      [
+        '<!doctype html><html><head><meta charset="utf-8"><title>Converted document</title></head><body><pre style="white-space:pre-wrap">',
+        escapeXml(text),
+        '</pre></body></html>',
+      ],
+      { type: 'text/html;charset=utf-8' },
+    )
   if (to === 'docx') return makeWord(text)
   if (to === 'pdf') return makePDF(text, signal, status)
-  if (to === 'csv') {
+  if (to === 'csv' || to === 'tsv') {
     text = text
       .split('\n')
       .map((line) => {
@@ -187,6 +276,6 @@ export async function convertDocument(file, from, to, signal, status) {
       })
       .join('\r\n')
   }
-  const mime = { txt: 'plain', md: 'markdown', csv: 'csv' }
+  const mime = { txt: 'plain', md: 'markdown', csv: 'csv', tsv: 'tab-separated-values' }
   return new Blob([text], { type: 'text/' + mime[to] + ';charset=utf-8' })
 }
